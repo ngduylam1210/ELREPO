@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="168" viewBox="0 0 168 168">
+  <filter id="paper"><feTurbulence type="fractalNoise" baseFrequency=".76" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
+  <rect width="168" height="168" fill="#806239" filter="url(#paper)" opacity=".24"/>
+  <path d="M17 46h2m37 52h1m42-76h1m30 122h2M63 143h2" stroke="#654421" opacity=".2"/>
+</svg>
