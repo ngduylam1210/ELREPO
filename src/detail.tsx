@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Bookmark, ErrorState, Link, Skeleton } from './components.tsx';
 import type { Navigate } from './components.tsx';
@@ -6,15 +6,16 @@ import { useRequest } from './client.ts';
 import { formatDate, formatNumber, noteLabels, translate } from './i18n.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
-import type { AnalysisResponse, Command, Locale, NoteSection, Repository, RepositoryDetail } from './model.ts';
+import type { AnalysisResponse, Command, DocumentationExcerpt, Locale, NoteSection, Repository, RepositoryDetail } from './model.ts';
 
 function Panel({ id, title, icon, children }: { id: string; title: string; icon: IconName; children: ReactNode }) {
-  return <section className="detail-panel paper" id={id}><header className="section-title">
-    <span className="section-icon"><Icon name={icon} /></span><h2>{title}</h2></header>{children}</section>;
+  return <section className="detail-panel paper" id={id} tabIndex={-1} aria-labelledby={id + '-title'}><header className="section-title">
+    <span className="section-icon"><Icon name={icon} /></span><h2 id={id + '-title'}>{title}</h2></header>{children}</section>;
 }
 
 function CommandBlock({ command, locale }: { command: Command; locale: Locale }) {
   const t = translate(locale);
+  const code = useRef<HTMLElement>(null);
   const [state, setState] = useState<'ready' | 'copied' | 'failed'>('ready');
   useEffect(() => {
     if (state === 'ready') return;
@@ -27,28 +28,43 @@ function CommandBlock({ command, locale }: { command: Command; locale: Locale })
       await navigator.clipboard.writeText(command.text);
       setState('copied');
     } catch {
+      const selection = window.getSelection();
+      if (selection && code.current) {
+        const range = document.createRange();
+        range.selectNodeContents(code.current);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
       setState('failed');
     }
   }
   return <div className="command-block">
-    <div><a href={command.source} target="_blank" rel="noreferrer"><Icon name="external" />{t('Nguồn dòng lệnh', 'Command source')}</a>
+    <div><a href={command.source} target="_blank" rel="noreferrer"><Icon name="external" />
+        {command.language ? t('Nguồn ví dụ', 'Example source') : t('Nguồn dòng lệnh', 'Command source')}</a>
       <button type="button" onClick={copy}><Icon name={state === 'copied' ? 'check' : 'copy'} />
-        {state === 'copied' ? t('Đã chép', 'Copied') : state === 'failed' ? t('Không thể sao chép', 'Copy failed') : t('Sao chép', 'Copy')}</button>
-      <span className="sr-only" role="status">{state === 'copied' ? t('Đã chép lệnh', 'Command copied') : state === 'failed' ? t('Không thể sao chép lệnh', 'Could not copy command') : ''}</span>
+        {state === 'copied' ? t('Đã chép', 'Copied') : state === 'failed' ? t('Hãy sao chép thủ công', 'Copy manually') : t('Sao chép', 'Copy')}</button>
+      <span className="sr-only" role="status">{state === 'copied' ? t('Đã sao chép', 'Copied') :
+        state === 'failed' ? t('Đã chọn nội dung để sao chép thủ công.', 'Text selected for manual copying.') : ''}</span>
     </div>
-    <pre><code>{command.text}</code></pre>
+    <pre><code ref={code}>{command.text}</code></pre>
   </div>;
 }
 
-const sections: [string, IconName, [string,string]][] = [
-  ['overview', 'archive', ['Tổng quan dự án', 'Project overview']],
-  ['research', 'sparkles', ['Ghi chú nghiên cứu AI', 'AI research notes']],
-  ['features', 'star', ['Tính năng chính', 'Key features']],
-  ['architecture', 'compass', ['Kiến trúc kỹ thuật', 'Technical architecture']],
-  ['installation', 'terminal', ['Hướng dẫn cài đặt', 'Installation guide']],
-  ['usage', 'book', ['Hướng dẫn sử dụng', 'Usage instructions']],
-  ['warnings', 'warning', ['Lưu ý và cảnh báo', 'Warnings and notes']],
-];
+const sections = {
+  overview: ['archive', 'Tổng quan dự án', 'Project overview'],
+  usage: ['book', 'Hướng dẫn sử dụng', 'Usage instructions'],
+  installation: ['terminal', 'Hướng dẫn cài đặt', 'Installation guide'],
+  features: ['star', 'Tính năng chính', 'Key features'],
+  architecture: ['compass', 'Kiến trúc kỹ thuật', 'Technical architecture'],
+  documentation: ['external', 'Tài liệu nguồn', 'Source documentation'],
+  research: ['sparkles', 'Ghi chú nghiên cứu AI', 'AI research notes'],
+  warnings: ['warning', 'Lưu ý và cảnh báo', 'Warnings and notes'],
+} as const;
+type SectionId = keyof typeof sections;
+
+function SourceLink({ url, children }: { url: string; children: ReactNode }) {
+  return <a href={url} target="_blank" rel="noreferrer"><Icon name="external" />{children}</a>;
+}
 
 export function Detail({ owner, name, locale, saved, navigate, onToggle, onVisit }: {
   owner: string; name: string; locale: Locale; saved: Repository[]; navigate: Navigate;
@@ -64,9 +80,33 @@ export function Detail({ owner, name, locale, saved, navigate, onToggle, onVisit
   const analysis = useRequest<AnalysisResponse>(analysisRun ? route + '/analysis' : null, analysisRun);
   const repo = data?.repository;
   useEffect(() => { if (repo) onVisit(repo); }, [repo, onVisit]);
+  useEffect(() => {
+    if (data && window.location.hash) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    }
+  }, [data]);
   const notes = analysis.data?.notes?.[noteLocale];
   const tn = translate(noteLocale);
-  const sourcePlaceholder = t('Chưa có phân tích dựa trên tài liệu cho mục này.', 'A documentation-backed analysis is unavailable for this section.');
+  const overview = data?.excerpts.find(item => item.kind === 'overview');
+  const hasExcerpts = (kind: DocumentationExcerpt['kind']) => data?.excerpts.some(item => item.kind === kind);
+  const visible: Record<SectionId, boolean> = {
+    overview: true,
+    usage: true,
+    installation: true,
+    features: Boolean(hasExcerpts('features') || notes?.features?.length),
+    architecture: Boolean(hasExcerpts('architecture') || notes?.architecture?.length),
+    documentation: Boolean(data?.documents.length || repo?.website),
+    research: Boolean(data?.aiConfigured && data.documents.length),
+    warnings: Boolean(repo?.archived || repo?.disabled || data?.documentation !== 'available' || hasExcerpts('warnings') || notes?.warnings?.length),
+  };
+
+  function title(id: SectionId) {
+    const [, vi, en] = sections[id];
+    return t(vi, en);
+  }
+  function panel(id: SectionId, children: ReactNode) {
+    return visible[id] && <Panel id={id} icon={sections[id][0]} title={title(id)}>{children}</Panel>;
+  }
   function renderNotes(keys: NoteSection[]) {
     return keys.flatMap(key => {
       const entries = notes?.[key];
@@ -77,20 +117,35 @@ export function Detail({ owner, name, locale, saved, navigate, onToggle, onVisit
       </ul></div>] : [];
     });
   }
-  function notesOrEmpty(keys: NoteSection[]) {
-    const generated = renderNotes(keys);
-    return generated.length ? generated : <p>{sourcePlaceholder}</p>;
-  }
-  function guideExcerpts(kind: 'installation' | 'usage') {
+  function renderExcerpts(kind: DocumentationExcerpt['kind']) {
     const excerpts = data?.excerpts.filter(item => item.kind === kind) ?? [];
     if (!excerpts.length) return null;
     return <div className="guide-excerpts">
-      <p className="verified-label"><Icon name="check" />{t('Đoạn hướng dẫn từ tài liệu', 'Guide excerpts from source documentation')}</p>
-      {excerpts.map(({ heading, text, source }, index) => <div className="evidence" key={index}>
-        <h3>{heading}</h3><blockquote>{text}</blockquote>
-        <a href={source} target="_blank" rel="noreferrer">{t('Mở tài liệu', 'Open documentation')} <Icon name="external" /></a>
+      {excerpts.map(({ heading, text, source }) => <div className="guide-excerpt" key={source + text}>
+        {heading && kind !== 'overview' && <h3>{heading}</h3>}
+        <blockquote>{text}</blockquote>
+        <SourceLink url={source}>{t('Đọc tài liệu gốc', 'Read source documentation')}</SourceLink>
       </div>)}
     </div>;
+  }
+  function guide(kind: 'installation' | 'usage', keys: NoteSection[]) {
+    const commands = data?.commands.filter(command => command.kind === kind) ?? [];
+    const source = data?.documents[0];
+    return <>
+      {renderExcerpts(kind)}
+      {commands.map(command => <CommandBlock command={command} locale={locale} key={command.text} />)}
+      {renderNotes(keys)}
+      {!commands.length && !hasExcerpts(kind) && !keys.some(key => notes?.[key]?.length) &&
+        <div className="guide-fallback">
+          <p>{kind === 'usage' ? t('Chưa tìm thấy hướng dẫn sử dụng trong tài liệu đã tải.', 'No usage instructions were found in the loaded documentation.') :
+            t('Chưa tìm thấy hướng dẫn cài đặt trong tài liệu đã tải.', 'No installation instructions were found in the loaded documentation.')}</p>
+          {kind === 'usage' && (hasExcerpts('installation') || data?.commands.some(command => command.kind === 'installation')) &&
+            <a href="#installation"><Icon name="terminal" />{title('installation')}</a>}
+          {source && <SourceLink url={source.url}>{t('Mở tài liệu', 'Open documentation')} · {source.file}</SourceLink>}
+          {repo?.website && <SourceLink url={repo.website}>{t('Trang web dự án', 'Project website')}</SourceLink>}
+          {!source && repo && <SourceLink url={repo.url}>{t('Xem dự án trên GitHub', 'View project on GitHub')}</SourceLink>}
+        </div>}
+    </>;
   }
   return <main id="main" className="container page detail-page">
     <div className="breadcrumbs"><Link to="/explore" navigate={navigate}><Icon name="left" />{t('Kho repository', 'Repository explorer')}</Link>
@@ -113,13 +168,19 @@ export function Detail({ owner, name, locale, saved, navigate, onToggle, onVisit
         <aside className="detail-index sidebar paper">
           <div className="side-title"><Icon name="book" /><h2>{t('Mục lục hồ sơ', 'Record index')}</h2></div>
           <nav className="side-nav" aria-label={t('Các mục trong hồ sơ', 'Record sections')}>
-            {sections.map(([id, icon, label]) => <a href={'#' + id} key={id}><Icon name={icon} />{t(...label)}</a>)}
+            {(Object.keys(sections) as SectionId[]).filter(id => visible[id]).map(id =>
+              <a href={'#' + id} key={id}><Icon name={sections[id][0]} />{title(id)}</a>)}
           </nav>
         </aside>
         <div className="detail-main">
-          <Panel id="overview" icon="archive" title={t(...sections[0][2])}>
-            <p className="verified-label"><Icon name="check" />{t('Dữ liệu từ GitHub', 'Data from GitHub')}</p>
-            <p>{repo.description || t('Dự án chưa có mô tả trên GitHub.', 'The project has no description on GitHub.')}</p>
+          {panel('overview', <>
+            {repo.description && <p className="project-description">{repo.description}</p>}
+            {overview && overview.text !== repo.description && renderExcerpts('overview')}
+            {!repo.description && !overview && <p>{t('Dự án chưa có mô tả công khai.', 'The project has no public description.')}</p>}
+            <div className="detail-jumps">
+              <a className="button primary" href="#usage"><Icon name="book" />{title('usage')}</a>
+              <a className="button secondary" href="#installation"><Icon name="terminal" />{title('installation')}</a>
+            </div>
             <div className="detail-metrics">
               <div><Icon name="star" /><strong>{formatNumber(repo.stars, locale)}</strong><span>{t('Sao', 'Stars')}</span></div>
               <div><Icon name="fork" /><strong>{formatNumber(repo.forks, locale)}</strong><span>Fork</span></div>
@@ -135,8 +196,16 @@ export function Detail({ owner, name, locale, saved, navigate, onToggle, onVisit
             </dl>
             {repo.topics.length > 0 && <div className="repo-tags">{repo.topics.map(topic =>
               <Link to={'/explore?' + new URLSearchParams({ topic })} key={topic} navigate={navigate}>{topic}</Link>)}</div>}
-          </Panel>
-          <Panel id="research" icon="sparkles" title={t(...sections[1][2])}>
+          </>)}
+          {panel('usage', guide('usage', ['usage']))}
+          {panel('installation', guide('installation', ['requirements', 'installation', 'configuration', 'verification']))}
+          {panel('features', <>{renderExcerpts('features')}{renderNotes(['features'])}</>)}
+          {panel('architecture', <>{renderExcerpts('architecture')}{renderNotes(['architecture'])}</>)}
+          {panel('documentation', <ul className="source-list">
+            {repo.website && <li><SourceLink url={repo.website}>{t('Trang web dự án', 'Project website')}</SourceLink></li>}
+            {data.documents.map(doc => <li key={doc.url}><SourceLink url={doc.url}>{doc.file}</SourceLink></li>)}
+          </ul>)}
+          {panel('research', <>
             <div className="analysis-controls">
               <p className="source-label"><Icon name="sparkles" />{t('Nhận định của AI dựa trên tài liệu', 'AI interpretations based on documentation')}</p>
               <div className="periods" role="group" aria-label={t('Ngôn ngữ ghi chú', 'Research language')}>
@@ -144,43 +213,22 @@ export function Detail({ owner, name, locale, saved, navigate, onToggle, onVisit
                 <button aria-pressed={noteLocale === 'en'} className={noteLocale === 'en' ? 'selected' : ''} onClick={() => setNoteLocale('en')}>English</button>
               </div>
             </div>
-            {data.aiConfigured && data.documents.length > 0 && !analysis.data?.available &&
-              <button className="button primary" onClick={() => setAnalysisRun(analysisRun + 1)} disabled={analysis.loading}><Icon name="sparkles" />
+            {!analysis.data?.available &&
+              <button className="button primary" onClick={() => setAnalysisRun(run => run + 1)} disabled={analysis.loading}><Icon name="sparkles" />
                 {analysis.loading ? t('Đang phân tích…', 'Analyzing…') : analysisRun ? t('Thử tạo lại', 'Retry generating') : t('Tạo tóm tắt song ngữ', 'Generate bilingual summary')}</button>}
-            {!data.aiConfigured && <p>{t('Dịch vụ AI chưa được cấu hình. Bạn có thể đọc tài liệu gốc và các lệnh đã trích dẫn bên dưới.', 'The AI service is not configured. Original documentation and extracted commands are available below.')}</p>}
-            {data.aiConfigured && !data.documents.length && <p>{t('Chưa có tài liệu đã tải để tạo phân tích có nguồn.', 'No documentation has been loaded for a source-backed analysis.')}</p>}
-            {data.aiConfigured && data.documents.length > 0 && !analysisRun && <p>{t('Tạo ghi chú tiếng Việt và tiếng Anh từ các tài liệu đã tải.', 'Generate Vietnamese and English notes from the loaded documentation.')}</p>}
             {analysis.loading && <Skeleton count={1} />}
             {(analysis.error || analysis.data && !analysis.data.available) && <p role="status">{t('Chưa thể tạo bản phân tích song ngữ có nguồn.', 'A source-backed bilingual analysis could not be generated.')}</p>}
             {renderNotes(['overview','purpose','audience','tradeoffs'])}
-          </Panel>
-          <Panel id="features" icon="star" title={t(...sections[2][2])}>{notesOrEmpty(['features'])}</Panel>
-          <Panel id="architecture" icon="compass" title={t(...sections[3][2])}>{notesOrEmpty(['architecture'])}</Panel>
-          <Panel id="installation" icon="terminal" title={t(...sections[4][2])}>
-            {renderNotes(['requirements','installation','configuration','verification'])}
-            {guideExcerpts('installation')}
-            <p className="verified-label"><Icon name="check" />{t('Trích dẫn trực tiếp từ tài liệu', 'Verbatim excerpts from documentation')}</p>
-            {data.commands.some(command => command.kind === 'installation') ?
-              data.commands.filter(command => command.kind === 'installation').map(command => <CommandBlock command={command} locale={locale} key={command.text} />) :
-              <p>{t('Chưa trích được khối lệnh cài đặt từ các tài liệu đã tải.', 'No installation command block was extracted from the loaded documentation.')}</p>}
-            {data.documents.length > 0 && <><h3>{t('Tài liệu nguồn', 'Source documentation')}</h3>
-              <ul className="source-list">{data.documents.map(doc => <li key={doc.url}><a href={doc.url} target="_blank" rel="noreferrer"><Icon name="external" />{doc.file}</a></li>)}</ul></>}
-          </Panel>
-          <Panel id="usage" icon="book" title={t(...sections[5][2])}>
-            {renderNotes(['usage'])}
-            {guideExcerpts('usage')}
-            {data.commands.some(command => command.kind === 'usage') ?
-              <><p className="verified-label"><Icon name="check" />{t('Trích dẫn trực tiếp từ tài liệu', 'Verbatim excerpts from documentation')}</p>
-                {data.commands.filter(command => command.kind === 'usage').map(command => <CommandBlock command={command} locale={locale} key={command.text} />)}</> :
-              !notes?.usage?.length && !data.excerpts.some(item => item.kind === 'usage') && <p>{t('Chưa có ví dụ sử dụng được trích từ tài liệu đã tải.', 'No usage example was extracted from the loaded documentation.')}</p>}
-          </Panel>
-          <Panel id="warnings" icon="warning" title={t(...sections[6][2])}>
+          </>)}
+          {panel('warnings', <>
             {repo.archived && <p className="warning-text">{t('GitHub đánh dấu dự án này đã lưu trữ.', 'GitHub marks this project as archived.')}</p>}
+            {repo.disabled && <p className="warning-text">{t('GitHub đã vô hiệu hóa dự án này.', 'GitHub has disabled this project.')}</p>}
             {data.documentation !== 'available' && <p className="warning-text">{data.documentation === 'missing' ?
               t('Không tìm thấy README hoặc tài liệu phù hợp trong các vị trí đã kiểm tra.', 'No README or relevant documentation was found in the locations checked.') :
               t('Một số tài liệu không thể tải từ GitHub lúc này.', 'Documentation could not be retrieved from GitHub at this time.')}</p>}
-            {notes?.warnings?.length ? renderNotes(['warnings']) : <p>{t('Chưa có nhận định dựa trên tài liệu về rủi ro hoặc khả năng tương thích.', 'Documentation-backed findings about risks or compatibility are unavailable.')}</p>}
-          </Panel>
+            {renderExcerpts('warnings')}
+            {renderNotes(['warnings'])}
+          </>)}
         </div>
       </div>
     </>}

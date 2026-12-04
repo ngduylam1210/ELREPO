@@ -9,6 +9,7 @@ export interface Repository {
   owner: string;
   avatar: string;
   url: string;
+  website?: string;
   description: string | null;
   stars: number;
   forks: number;
@@ -60,13 +61,14 @@ export interface Command {
   text: string;
   source: string;
   kind: 'installation' | 'usage';
+  language?: string;
 }
 
-export interface GuideExcerpt {
-  heading: string;
+export interface DocumentationExcerpt {
+  heading?: string;
   text: string;
   source: string;
-  kind: 'installation' | 'usage';
+  kind: 'overview' | 'installation' | 'usage' | 'features' | 'architecture' | 'warnings';
 }
 
 export type NoteSection = 'overview' | 'purpose' | 'features' | 'architecture' | 'audience' | 'tradeoffs' |
@@ -84,7 +86,7 @@ export interface RepositoryDetail {
   repository: Repository;
   documents: Array<Omit<DocumentSource, 'text'>>;
   commands: Command[];
-  excerpts: GuideExcerpt[];
+  excerpts: DocumentationExcerpt[];
   documentation: 'available' | 'missing' | 'unavailable';
   aiConfigured: boolean;
 }

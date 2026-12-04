@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AI } from '../server/ai.ts';
+import { createApi } from '../server/api.ts';
 import { Cache, ApiError } from '../server/cache.ts';
 import { GitHub } from '../server/github.ts';
 import { extractCommands, extractExcerpts } from '../server/commands.ts';
 import { parseIntent, rank, recommendation, weightsFrom } from '../server/search.ts';
 import type { DocumentSource, Repository } from '../src/model.ts';
+import type { RepositoryDetail } from '../src/model.ts';
 
 const now = Date.parse('2026-11-20T12:00:00Z');
 const repo: Repository = {
@@ -59,6 +61,48 @@ test('Khối lệnh chỉ đến từ tài liệu và vẫn giữ nguồn', () =
 test('Đoạn hướng dẫn giữ văn bản và loại khối mã khỏi phần trích', () => {
   assert.deepEqual(extractExcerpts([source]), [
     { text: 'This project runs locally using Node.js.', heading: 'Usage', source: source.url, kind: 'usage' },
+  ]);
+});
+
+test('Hồ sơ tải tổng quan, tính năng và hướng dẫn sử dụng từ tài liệu khi tắt AI', async () => {
+  const readme = [
+    '# Python Chatbot', '', '[![build](badge.svg)](actions)', '', 'Python Chatbot answers questions from a local knowledge base.',
+    '', '## Tính năng', '', '- Trả lời từ tài liệu cục bộ.', '', '## Installation', '### From source',
+    '~~~bash', 'pip install python-chatbot', '~~~',
+  ].join('\r\n');
+  const quickstart = [
+    '### Python', '', 'Create a chatbot, then call it with a question.', '', '~~~python',
+    'from chatbot import Chatbot', '~~~',
+  ].join('\r\n');
+  const file = (path: string, text: string) => Response.json({
+    path, type: 'file', html_url: repo.url + '/blob/main/' + path, encoding: 'base64', content: Buffer.from(text).toString('base64'),
+  });
+  const api = createApi({ AI_PROVIDER: 'none' }, async input => {
+    const path = new URL(String(input)).pathname.replace('/repos/example/python-chatbot', '');
+    if (!path) return Response.json({
+      id: repo.id, name: repo.name, owner: { login: repo.owner }, html_url: repo.url,
+      default_branch: 'main', description: repo.description, private: false,
+    });
+    if (path === '/readme') return file('README.md', readme);
+    if (path === '/contents') return Response.json(['.env.example', 'Dockerfile', 'package.json', 'requirements.txt']
+      .map(path => ({ path, type: 'file' })));
+    if (path === '/contents/docs') return Response.json([{ path: 'docs/QUICKSTART.md', type: 'file' }]);
+    if (path === '/contents/docs/QUICKSTART.md') return file('docs/QUICKSTART.md', quickstart);
+    return new Response(null, { status: 404 });
+  });
+
+  const response = await api(new Request('http://localhost/api/repos/example/python-chatbot'));
+  assert.equal(response.status, 200);
+  const detail = await response.json() as RepositoryDetail;
+  assert.equal(detail.aiConfigured, false);
+  assert.deepEqual(detail.excerpts.map(({ kind, text }) => [kind, text]), [
+    ['overview', 'Python Chatbot answers questions from a local knowledge base.'],
+    ['features', '- Trả lời từ tài liệu cục bộ.'],
+    ['usage', 'Create a chatbot, then call it with a question.'],
+  ]);
+  assert.deepEqual(detail.commands, [
+    { kind: 'installation', text: 'pip install python-chatbot', source: source.url },
+    { kind: 'usage', text: 'from chatbot import Chatbot', source: repo.url + '/blob/main/docs/QUICKSTART.md', language: 'python' },
   ]);
 });
 

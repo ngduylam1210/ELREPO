@@ -144,8 +144,10 @@ p + p { margin-top: .65rem; }
 .listing-heading { margin-block: 18px 12px; }
 .result-count { font-size: .74rem; color: #5c482d; border: 1px solid var(--rule); background: #f7e8cc; border-radius: 5px; white-space: nowrap; padding: 3px 7px; }
 .repository-grid, .skeleton-grid { display: grid; gap: 11px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
-.repo-card { min-width: 0; border: 1px solid var(--rule); border-radius: 8px; background-color: var(--bone); padding: 13px 12px 8px; box-shadow: 0 2px 0 #5c3d2510; transition: border-color .18s, box-shadow .18s; }
-.repo-card:hover { border-color: #9f8057; box-shadow: var(--shadow); }
+.repo-card { position: relative; min-width: 0; border: 1px solid var(--rule); border-radius: 8px; background-color: var(--bone); padding: 13px 12px 8px; box-shadow: 0 2px 0 #5c3d2510; transition: border-color .18s, box-shadow .18s; }
+.repo-card:hover, .repo-card:focus-within { border-color: #9f8057; box-shadow: var(--shadow); }
+.repo-name a::after, .rank-name a::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+.repo-card .bookmark, .repo-card .repo-tags button, .repo-card .reasons { position: relative; z-index: 2; }
 .repo-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .avatar, .rank-list img, .detail-avatar { border-radius: 7px; background: var(--paper); border: 1px solid var(--rule-light); object-fit: cover; }
 .icon-avatar { display: grid; place-items: center; width: 43px; height: 43px; }
@@ -194,7 +196,7 @@ p + p { margin-top: .65rem; }
 .method { display: flex; align-items: center; flex-wrap: wrap; column-gap: .25em; color: var(--muted); margin-block: 11px; font-size: .76rem; }
 .method svg { width: 15px; }
 .rank-list { list-style: none; margin: 0; padding: 0; }
-.rank-list li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 85px 68px 68px 103px; align-items: center; gap: 8px; border-top: 1px dashed var(--rule); padding: 9px 3px; font-size: .79rem; }
+.rank-list li { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) 85px 68px 68px 103px; align-items: center; gap: 8px; border-top: 1px dashed var(--rule); padding: 9px 3px; font-size: .79rem; }
 .rank-no { display: grid; place-items: center; width: 31px; height: 31px; color: #7c3e27; background: #f2d9ae; border-radius: 50%; border: 1px solid #bd925e; font-family: var(--display); font-weight: 700; }
 .rank-name { min-width: 0; }
 .rank-name a { display: block; color: var(--forest); font-weight: 700; overflow-wrap: anywhere; }
@@ -232,12 +234,14 @@ p + p { margin-top: .65rem; }
 .detail-index { position: sticky; top: 14px; }
 .detail-main { display: grid; gap: 12px; min-width: 0; }
 .detail-panel { border: 1px solid var(--rule); background-color: var(--bone); border-radius: 8px; padding: clamp(13px, 2.3vw, 24px); min-width: 0; scroll-margin-top: 13px; }
+.detail-panel:target { border-color: var(--green-text); }
 .detail-panel header { margin-bottom: 12px; }
 .detail-panel h3 { color: var(--forest); font-size: .96rem; margin-block: 14px 7px; }
 .detail-panel > p { overflow-wrap: anywhere; }
-.source-label, .verified-label { display: flex; align-items: center; gap: 6px; color: var(--green-text); font-size: .78rem; font-weight: 700; margin-bottom: 7px; }
-.source-label { color: #744b29; }
-.source-label svg, .verified-label svg { width: 15px; }
+.project-description { font-weight: 600; color: var(--forest); }
+.detail-jumps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.source-label { display: flex; align-items: center; gap: 6px; color: #744b29; font-size: .78rem; font-weight: 700; }
+.source-label svg { width: 15px; }
 .detail-metrics, .detail-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-block: 13px; }
 .detail-metrics > div, .detail-facts > div { border: 1px solid var(--rule-light); border-radius: 6px; background: var(--linen); padding: 8px; font-size: .85rem; }
 .detail-metrics svg { width: 16px; color: #895d2d; margin-right: 5px; }
@@ -245,7 +249,6 @@ p + p { margin-top: .65rem; }
 .detail-metrics span, .detail-facts dt { display: block; color: var(--muted); font-size: .76rem; margin-top: 3px; }
 .detail-facts dd { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .analysis-controls { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 9px; }
-.analysis-controls .source-label { margin-bottom: 0; }
 .detail-panel > .button + p { margin-top: .6rem; }
 .notes ul, .source-list { margin: 5px 0 7px; padding-left: 19px; }
 .notes li { margin-bottom: 6px; }
@@ -254,9 +257,13 @@ p + p { margin-top: .65rem; }
 .evidence { color: var(--muted); font-size: .78rem; }
 .evidence summary { cursor: pointer; }
 .evidence blockquote { margin: 5px 0 7px; padding-left: 9px; border-left: 2px solid var(--gold); overflow-wrap: anywhere; }
-.guide-excerpts { margin-bottom: 12px; }
-.guide-excerpts a { color: var(--green-text); text-decoration: underline; }
-.guide-excerpts svg { width: 12px; height: 12px; }
+.guide-excerpts { display: grid; gap: 9px; margin-block: 10px; }
+.guide-excerpt { background: var(--linen); border-left: 2px solid var(--gold); border-radius: 0 6px 6px 0; padding: 9px 12px; min-width: 0; }
+.guide-excerpt h3 { margin: 0 0 5px; overflow-wrap: anywhere; }
+.guide-excerpt blockquote { margin: 0 0 6px; white-space: pre-line; overflow-wrap: anywhere; }
+.guide-excerpt a, .guide-fallback a { color: var(--green-text); font-size: .84rem; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.guide-excerpt a svg, .guide-fallback a svg, .source-list a svg { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; }
+.guide-fallback { display: grid; gap: 6px; }
 .command-block { background: var(--nav); color: var(--linen); border: 1px solid #49604b; border-radius: 7px; overflow: hidden; margin-block: 9px 13px; }
 .command-block > div { display: flex; justify-content: space-between; align-items: center; background: #294133; padding: 6px 9px; font-size: .75rem; gap: 6px; }
 .command-block a, .command-block button { display: inline-flex; gap: 5px; align-items: center; }

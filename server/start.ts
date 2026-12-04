@@ -36,7 +36,7 @@ createServer(async (req, res) => {
       return;
     }
     const exists = file !== root && await stat(file).then(info => info.isFile()).catch(() => false);
-    if (!exists && extname(path) && !/^\/repo\/[^/]+\/[^/]+$/.test(path)) {
+    if (!exists && extname(path) && !/^\/repo\/[a-z\d_.-]+\/[a-z\d_.-]+\/?$/i.test(path)) {
       res.writeHead(404).end();
       return;
     }

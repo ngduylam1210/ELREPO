@@ -3,7 +3,7 @@ import type { DocumentSource, Repository } from '../src/model.ts';
 
 interface GitHubRepo {
   id: number; name: string; owner: { login: string; avatar_url: string }; html_url: string;
-  description: string | null; stargazers_count: number; forks_count: number; subscribers_count?: number;
+  description: string | null; homepage?: string | null; stargazers_count: number; forks_count: number; subscribers_count?: number;
   language: string | null; topics?: string[]; license?: { spdx_id: string | null } | null;
   updated_at: string; pushed_at: string | null; created_at: string; archived: boolean; disabled: boolean;
   default_branch: string; private: boolean; visibility?: string;
@@ -12,8 +12,10 @@ interface SearchPage { items: GitHubRepo[]; total_count: number; incomplete_resu
 interface GitHubFile { type: string; path: string; encoding: string; content: string; sha: string; html_url: string }
 
 function adapt(item: GitHubRepo): Repository {
+  const homepage = URL.parse(item.homepage ?? '');
   return {
     id: item.id, name: item.name, owner: item.owner.login, avatar: item.owner.avatar_url, url: item.html_url,
+    website: homepage && ['http:', 'https:'].includes(homepage.protocol) ? homepage.href : undefined,
     description: item.description, stars: item.stargazers_count, forks: item.forks_count,
     watchers: item.subscribers_count ?? null, language: item.language, topics: item.topics ?? [],
     license: item.license?.spdx_id === 'NOASSERTION' ? null : item.license?.spdx_id ?? null,
@@ -145,18 +147,23 @@ export class GitHub {
     const main = branches[0];
     const paths = branches.slice(1).flatMap(result =>
       result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : []);
-    const guide = paths.find(file => file.type === 'dir' && /^docs\/(?:guide|guides|getting[-_ ]started|en)$/i.test(file.path));
+    const guide = paths.find(file => file.type === 'dir' && /^docs\/(?:guides?|getting[-_ ]started|en|source|user)$/i.test(file.path));
     if (guide) {
       try { paths.push(...await this.get<GitHubFile[]>(base + '/' + guide.path, 15 * 60_000)); } catch { /* Các nguồn còn lại vẫn dùng được. */ }
     }
-    const selected = paths.filter(file => file.type === 'file' && (
-      /(?:^|\/)(?:install(?:ation)?|usage|getting[-_ ]started|quick[-_ ]?start|setup|requirements|configuration|security|package\.json|pyproject\.toml|requirements\.txt|dockerfile|compose\.ya?ml|\.env\.example)(?:\.(?:md|mdx|rst|txt))?$/i.test(file.path) ||
-      guide && file.path === guide.path + '/index.md'));
-    selected.sort((a, b) => Number(b.path.startsWith('docs/')) - Number(a.path.startsWith('docs/')));
+    const guideFile = /(?:^|\/)(?:install(?:ation)?|usage|getting[-_ ]?started|quick[-_ ]?start|setup|tutorials?|examples?)(?:\.(?:md|mdx|rst|txt))?$/i;
+    const referenceFile = /(?:^|\/)(?:features|architecture|overview|requirements|configuration|security)(?:\.(?:md|mdx|rst|txt))?$/i;
+    const indexFile = /^docs\/(?:[^/]+\/)?(?:index|readme)\.(?:md|mdx|rst|txt)$/i;
+    const projectFile = /(?:^|\/)(?:package\.json|pyproject\.toml|requirements\.txt|dockerfile|compose\.ya?ml|\.env\.example)$/i;
+    const priority = (path: string) => projectFile.test(path) ? 1 : guideFile.test(path) ? 3 :
+      indexFile.test(path) || referenceFile.test(path) ? 2 : 0;
+    const readmePath = main.status === 'fulfilled' ? main.value?.file : undefined;
+    const selected = paths.filter(file => file.type === 'file' && file.path !== readmePath && priority(file.path) > 0)
+      .sort((a, b) => priority(b.path) - priority(a.path));
     const related = await Promise.allSettled(selected.slice(0, 4).map(file => this.readFile(base + '/' + file.path.split('/').map(encodeURIComponent).join('/'))));
     const documents = related.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
     if (main.status === 'fulfilled' && main.value) documents.unshift(main.value);
-    if (main.status === 'rejected' && main.reason instanceof ApiError && main.reason.status === 429) {
+    if (main.status === 'rejected' && main.reason instanceof ApiError && [429, 502].includes(main.reason.status)) {
       const readme = await this.publicReadme(repo).catch(() => null);
       if (readme) documents.unshift(readme);
     }
